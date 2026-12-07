@@ -27,7 +27,8 @@ or a texture's shape changes; either redeclares the pass.
 ## Shaders
 
 The host compiles the shader at run time. `depth_pyramid_stage_module_shaders(<target> <dir>)` stages it into `<dir>`, which the
-host registers as the `DepthPyramidShaders/` include prefix: `DepthPyramid.hlsl`, and the vendored SPD headers under
+module registers as its shader root, the `DepthPyramidShaders/` include prefix (`depthpyramid::kShaderPrefix`), when the host
+passes `<dir>` as `Options::shaderDirectory`: `DepthPyramid.hlsl`, and the vendored SPD headers under
 `FidelityFX/`. The shader includes only those and the module ABI (`ORGModuleServices/Modules/orgModuleAbi.hlsli`).
 
 `DepthPyramidModuleBoundaryAudit` (ctest) fails if any file here includes a host's or another module's header, or names a host

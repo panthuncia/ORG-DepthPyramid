@@ -10,9 +10,11 @@
 // padded chain scale their UVs by real / padded size.
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Render/RenderGraph/RenderGraphExtension.h"
@@ -22,6 +24,9 @@ namespace org { class PixelBuffer; class RenderPass; struct IHostExecutionData; 
 namespace org::modules { class IModuleHost; }
 
 namespace depthpyramid {
+
+// The prefix the module's shaders are named and included under: its shader root.
+inline constexpr std::string_view kShaderPrefix = "DepthPyramidShaders/";
 
 // What a pyramid level keeps of the four texels below it.
 enum class Reduce : uint8_t {
@@ -40,6 +45,9 @@ inline constexpr uint32_t kMaxGeneratedMips = 12;
 struct Options {
     // Required. The host's module services: the pass declares its pipelines through its IModulePipelineService.
     org::modules::IModuleHost* host = nullptr;
+    // The folder the host staged the module's shaders in (depth_pyramid_stage_module_shaders), which the module registers as its shader root (kShaderPrefix)
+    // with the host's pipeline service. Empty: the host registered the root itself.
+    std::filesystem::path shaderDirectory;
     Reduce reduce = Reduce::Farthest;
     // Required. The textures to reduce, for a pass's host data (an update context's), or for null when the pass is declared:
     // then the textures of the graph being built, if one is. Returns false when it has none for that data: an update then

@@ -127,6 +127,7 @@ public:
         if (!m_options.host) throw std::invalid_argument("depthpyramid::MakePass: no module host");
         m_pipelines = m_options.host->GetService<org::modules::IModulePipelineService>();
         if (!m_pipelines) throw std::invalid_argument("depthpyramid::MakePass: the host offers no pipeline service");
+        org::modules::RegisterModuleShaderRoot(*m_pipelines, kShaderPrefix, m_options.shaderDirectory, { "depthpyramid::" });
         if (!m_options.textures) throw std::invalid_argument("depthpyramid::MakePass: no texture function");
     }
 
