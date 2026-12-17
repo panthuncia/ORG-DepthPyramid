@@ -27,6 +27,7 @@ namespace depthpyramid {
 
 org::TextureDescription DescribeTexture(uint32_t width, uint32_t height, uint32_t arraySize, bool isCubemap) {
     org::TextureDescription desc;
+    desc.contentLifetime = rhi::ContentLifetime::History; // the next frame culls against it
     org::ImageDimensions dims;
     dims.width = width;
     dims.height = height;
@@ -228,7 +229,8 @@ private:
             const uint32_t slices = SliceCount(*texture);
             auto& counter = m_counters[id];
             if (counter && counter->GetSize() >= slices * sizeof(uint32_t)) continue;
-            counter = org::Buffer::CreateUnmaterializedStructuredBuffer(slices, sizeof(uint32_t), true, false, false, rhi::HeapType::DeviceLocal);
+            // Persistent: each reduction relies on the zeros the one before left.
+            counter = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, slices, sizeof(uint32_t), true, false, false, rhi::HeapType::DeviceLocal);
             counter->Materialize();
             counter->SetName("Depth pyramid SPD counters");
             org::memory::SetResourceUsageHint(*counter, "Depth resources");
