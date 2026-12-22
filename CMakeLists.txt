@@ -1,7 +1,7 @@
 # ORGDepthPyramid: a hierarchical depth pyramid (Hi-Z) for OpenRenderGraph hosts. It builds as a subdirectory of a host
 # (BasicRenderer adds it) or on its own.
 #
-# Target ORGDepthPyramid::DepthPyramid: depthpyramid::MakePass / MakeExtension (DepthPyramid/DepthPyramid.h) reduce a host's
+# Target ORGDepthPyramid::DepthPyramid: depthpyramid::MakePass / MakeExtension (ORGDepthPyramid/DepthPyramid.h) reduce a host's
 # linear depth textures in place with AMD's single-pass downsampler. Its C++ includes OpenRenderGraph, ORGModuleServices and its
 # own headers; its shaders include each other, the vendored SPD headers and the module ABI (ORGModuleServices/). What it asks of
 # the host comes through depthpyramid::Options: a module host (pipelines) and the textures to reduce each frame.
@@ -22,7 +22,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(ORGDepthPyramid STATIC
-    include/DepthPyramid/DepthPyramid.h
+    include/ORGDepthPyramid/DepthPyramid.h
     src/DepthPyramid.cpp
     src/DepthPyramidPlan.h)
 add_library(ORGDepthPyramid::DepthPyramid ALIAS ORGDepthPyramid)

@@ -1,4 +1,4 @@
-#include <DepthPyramid/DepthPyramid.h>
+#include <ORGDepthPyramid/DepthPyramid.h>
 
 #include <algorithm>
 #include <array>
@@ -25,7 +25,7 @@
 
 #include "DepthPyramidPlan.h"
 
-namespace depthpyramid {
+namespace org::depthpyramid {
 
 org::TextureDescription DescribeTexture(uint32_t width, uint32_t height, uint32_t arraySize, bool isCubemap) {
     org::TextureDescription desc;
@@ -273,4 +273,4 @@ std::unique_ptr<org::IRenderGraphExtension> MakeExtension(Options options, std::
     return std::make_unique<PyramidExtension>(std::move(options), std::move(placements));
 }
 
-} // namespace depthpyramid
+} // namespace org::depthpyramid

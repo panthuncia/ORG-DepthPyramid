@@ -6,9 +6,9 @@
 #include <array>
 #include <cstdint>
 
-#include <DepthPyramid/DepthPyramid.h>
+#include <ORGDepthPyramid/DepthPyramid.h>
 
-namespace depthpyramid::detail {
+namespace org::depthpyramid::detail {
 
 // SPD writes at most 12 mips in one dispatch.
 inline constexpr uint32_t kDispatchMips = 12;
@@ -51,4 +51,4 @@ inline Plan PlanReduction(uint32_t paddedWidth, uint32_t paddedHeight, uint32_t 
     return plan;
 }
 
-} // namespace depthpyramid::detail
+} // namespace org::depthpyramid::detail

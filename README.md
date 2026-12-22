@@ -5,7 +5,7 @@ host's linear depth texture in place: mip 0 is the host's linear depth, and the 
 dispatch per texture, or two for a texture padded past 4096 texels in a dimension (one SPD dispatch covers 4096x4096). Occlusion culling, wind, screen-space tracing and AO read the coarse mips; everything else keeps reading
 mip 0.
 
-- `ORGDepthPyramid::DepthPyramid` (`include/DepthPyramid/DepthPyramid.h`):
+- `ORGDepthPyramid::DepthPyramid` (`include/ORGDepthPyramid/DepthPyramid.h`):
   - `depthpyramid::DescribeTexture(width, height, ...)`: the shape a texture must have (R32 float, SRV and UAV on every mip,
     a full mip chain over power-of-two padded dimensions). A host adds its own views and clear colour.
   - `depthpyramid::MakePass(Options)`: one pass reducing every texture the host gives, each once, however many views share it.

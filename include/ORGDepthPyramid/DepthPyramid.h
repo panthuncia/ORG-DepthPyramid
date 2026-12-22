@@ -23,7 +23,7 @@
 namespace org { class PixelBuffer; class RenderPass; struct IHostExecutionData; }
 namespace org::modules { class IModuleHost; }
 
-namespace depthpyramid {
+namespace org::depthpyramid {
 
 // The prefix the module's shaders are named and included under: its shader root.
 inline constexpr std::string_view kShaderPrefix = "DepthPyramidShaders/";
@@ -72,4 +72,4 @@ struct Placement {
 // pyramid more than once a frame (after each raster phase of a two-phase occlusion culler, say).
 std::unique_ptr<org::IRenderGraphExtension> MakeExtension(Options options, std::vector<Placement> placements);
 
-} // namespace depthpyramid
+} // namespace org::depthpyramid
