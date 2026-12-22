@@ -39,8 +39,9 @@ enum class Reduce : uint8_t {
 // power-of-two padded dimensions. A host adds what else it needs (render target views, a clear colour, a name).
 org::TextureDescription DescribeTexture(uint32_t width, uint32_t height, uint32_t arraySize = 1, bool isCubemap = false);
 
-// Mips the pass generates for a texture: its UAV mips past mip 0, at most 12 (SPD's limit, padded dimensions up to 4096).
-inline constexpr uint32_t kMaxGeneratedMips = 12;
+// Mips the pass generates for a texture: its UAV mips past mip 0, at most this many (padded dimensions up to 16384, D3D12's
+// largest texture).
+inline constexpr uint32_t kMaxGeneratedMips = 14;
 
 struct Options {
     // Required. The host's module services: the pass declares its pipelines through its IModulePipelineService.
@@ -56,7 +57,8 @@ struct Options {
     std::function<bool(const org::IHostExecutionData*, std::vector<std::shared_ptr<org::PixelBuffer>>&)> textures;
 };
 
-// One pass that reduces every texture the host gives, one dispatch each. The caller places it in its graph.
+// One pass that reduces every texture the host gives, one dispatch each (two for a texture padded past 4096 texels, more than
+// one SPD dispatch covers). The caller places it in its graph.
 std::shared_ptr<org::RenderPass> MakePass(Options options);
 
 // Where an extension made by MakeExtension puts one instance of the pass.

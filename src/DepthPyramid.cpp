@@ -23,6 +23,8 @@
 #include "Resources/Buffers/Buffer.h"
 #include "Resources/PixelBuffer.h"
 
+#include "DepthPyramidPlan.h"
+
 namespace depthpyramid {
 
 org::TextureDescription DescribeTexture(uint32_t width, uint32_t height, uint32_t arraySize, bool isCubemap) {
@@ -96,28 +98,20 @@ bool SameSet(const TextureSet& a, const TextureSet& b) {
     return true;
 }
 
-// SPD's dispatch for a rectangle at the origin (ffx_spd.h SpdSetup): 64x64 texels per work group.
-struct SpdDispatch {
-    uint32_t groupsX = 0, groupsY = 0, numWorkGroups = 0;
-};
-SpdDispatch SpdSetup(uint32_t width, uint32_t height) {
-    SpdDispatch dispatch;
-    dispatch.groupsX = (width - 1u) / 64u + 1u;
-    dispatch.groupsY = (height - 1u) / 64u + 1u;
-    dispatch.numWorkGroups = dispatch.groupsX * dispatch.groupsY;
-    return dispatch;
-}
-
 struct TextureBindings {
     org::DeclaredViewToken source, counter;
     std::array<org::DeclaredViewToken, kMaxGeneratedMips> mipUavs{};
-    uint32_t mips = 0, numWorkGroups = 0, validWidth = 0, validHeight = 0;
-    std::array<uint32_t, 3> dispatch{};
+    uint32_t mips = 0, slices = 1;
+    detail::Plan plan;
     bool arrayLike = false;
 };
 
+// The shader's permutations: array textures, and dispatches that continue from a mip an earlier one wrote.
+constexpr size_t PipelineIndex(bool arrayLike, bool continues) { return (arrayLike ? 1u : 0u) | (continues ? 2u : 0u); }
+
 struct Bindings {
-    org::modules::ModulePipeline standardPipeline, arrayPipeline;
+    // By PipelineIndex; only those some texture uses are declared.
+    std::array<org::modules::ModulePipeline, 4> pipelines;
     std::vector<TextureBindings> textures;
 };
 
@@ -142,10 +136,6 @@ public:
         bindings.textures.reserve(m_active.size());
         for (const auto& [id, texture] : m_active) {
             const bool arrayLike = IsArrayLike(*texture);
-            // Only the variants some texture uses.
-            auto& pipeline = arrayLike ? bindings.arrayPipeline : bindings.standardPipeline;
-            if (!pipeline) pipeline = m_pipelines->DeclarePipeline(PipelineDesc(arrayLike));
-
             TextureBindings binding;
             binding.arrayLike = arrayLike;
             const uint32_t variant = arrayLike ? static_cast<uint32_t>(org::SRVViewType::Texture2DArray) : UINT32_MAX;
@@ -158,14 +148,17 @@ public:
                 for (uint32_t i = 0; i < binding.mips; ++i) binding.mipUavs[i] = uavs.View(i);
             }
             binding.counter = builder.UnorderedAccess(m_counters.at(id)).View();
-            const SpdDispatch dispatch = SpdSetup(texture->GetInternalWidth(), texture->GetInternalHeight());
-            binding.numWorkGroups = dispatch.numWorkGroups;
-            binding.validWidth = texture->GetWidth();
-            binding.validHeight = texture->GetHeight();
-            binding.dispatch = { dispatch.groupsX, dispatch.groupsY, SliceCount(*texture) };
+            binding.slices = SliceCount(*texture);
+            binding.plan = detail::PlanReduction(texture->GetInternalWidth(), texture->GetInternalHeight(), texture->GetWidth(),
+                texture->GetHeight(), binding.mips);
+            // Only the permutations some texture uses; the first is declared for a texture of one mip too.
+            for (uint32_t i = 0; i < std::max(1u, binding.plan.count); ++i) {
+                auto& pipeline = bindings.pipelines[PipelineIndex(arrayLike, i != 0u)];
+                if (!pipeline) pipeline = m_pipelines->DeclarePipeline(PipelineDesc(arrayLike, i != 0u));
+            }
             bindings.textures.push_back(binding);
         }
-        m_declaredPipelines = { bindings.standardPipeline, bindings.arrayPipeline };
+        m_declaredPipelines = bindings.pipelines;
         // Declared for the textures just synced; Update asks again each run. Without this, a preparation with no Update before
         // it (a recording made ahead on the build thread) would declare the pass again for each copy.
         m_changed = false;
@@ -193,31 +186,38 @@ public:
 
     static void Record(const Bindings& bindings, org::PassRecordContext& context) {
         for (const auto& texture : bindings.textures) {
-            if (!texture.mips) continue;
-            org::modules::record::MiscConstants constants{};
-            constants[kRootCounter] = context.Index(texture.counter);
-            constants[kRootSource] = context.Index(texture.source);
-            constants[kRootMips] = texture.mips;
-            constants[kRootNumWorkGroups] = texture.numWorkGroups;
-            constants[kRootWorkGroupOffsetX] = 0u;
-            constants[kRootWorkGroupOffsetY] = 0u;
-            constants[kRootValidWidth] = texture.validWidth;
-            constants[kRootValidHeight] = texture.validHeight;
-            // Mips past the last generated one are never written; they repeat it.
-            for (uint32_t i = 0; i < kMaxGeneratedMips; ++i)
-                constants[kRootFirstMipUav + i] = context.Index(texture.mipUavs[std::min(i, texture.mips - 1u)]);
-            org::modules::record::DispatchCompute(context, texture.arrayLike ? bindings.arrayPipeline : bindings.standardPipeline,
-                constants, texture.dispatch[0], texture.dispatch[1], texture.dispatch[2]);
+            for (uint32_t step = 0; step < texture.plan.count; ++step) {
+                const detail::Dispatch& dispatch = texture.plan.dispatches[step];
+                const bool continues = step != 0u;
+                // The mip this dispatch reads must be complete.
+                if (continues) context.UavBarrier();
+                org::modules::record::MiscConstants constants{};
+                constants[kRootCounter] = context.Index(texture.counter);
+                constants[kRootSource] = context.Index(continues ? texture.mipUavs[dispatch.source - 1u] : texture.source);
+                constants[kRootMips] = dispatch.mips;
+                constants[kRootNumWorkGroups] = dispatch.groupsX * dispatch.groupsY;
+                constants[kRootWorkGroupOffsetX] = 0u;
+                constants[kRootWorkGroupOffsetY] = 0u;
+                constants[kRootValidWidth] = dispatch.validWidth;
+                constants[kRootValidHeight] = dispatch.validHeight;
+                // Mips past the last generated one are never written; they repeat it.
+                for (uint32_t i = 0; i < detail::kDispatchMips; ++i)
+                    constants[kRootFirstMipUav + i] = context.Index(texture.mipUavs[dispatch.source + std::min(i, dispatch.mips - 1u)]);
+                org::modules::record::DispatchCompute(context, bindings.pipelines[PipelineIndex(texture.arrayLike, continues)], constants,
+                    dispatch.groupsX, dispatch.groupsY, texture.slices);
+            }
         }
     }
 
 private:
-    org::modules::ComputePipelineDesc PipelineDesc(bool arrayLike) const {
+    org::modules::ComputePipelineDesc PipelineDesc(bool arrayLike, bool continues) const {
         std::vector<org::modules::PipelineShaderDefine> defines;
         if (arrayLike) defines.push_back({ L"DEPTH_PYRAMID_ARRAY", L"1" });
+        if (continues) defines.push_back({ L"DEPTH_PYRAMID_CONTINUE", L"1" });
         if (m_options.reduce == Reduce::Nearest) defines.push_back({ L"DEPTH_PYRAMID_REDUCE_NEAREST", L"1" });
         std::string name = "DepthPyramid";
         if (arrayLike) name += "[Array]";
+        if (continues) name += "[Continue]";
         if (m_options.reduce == Reduce::Nearest) name += "[Nearest]";
         return org::modules::ComputePipeline(L"DepthPyramidShaders/DepthPyramid.hlsl", L"DepthPyramidCS", std::move(name), std::move(defines));
     }
@@ -241,7 +241,7 @@ private:
     org::modules::IModulePipelineService* m_pipelines = nullptr;
     TextureSet m_active;
     std::unordered_map<uint64_t, std::shared_ptr<org::Buffer>> m_counters;
-    std::array<org::modules::ModulePipeline, 2> m_declaredPipelines{};
+    std::array<org::modules::ModulePipeline, 4> m_declaredPipelines{};
     bool m_changed = true;
 };
 

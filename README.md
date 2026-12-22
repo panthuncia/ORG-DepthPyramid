@@ -1,8 +1,8 @@
 # ORGDepthPyramid
 
 A hierarchical depth pyramid (Hi-Z) for OpenRenderGraph hosts. AMD's single-pass downsampler (FidelityFX SPD, MIT) reduces a
-host's linear depth texture in place: mip 0 is the host's linear depth, and the pass writes mips 1 to 12 from it in one
-dispatch per texture. Occlusion culling, wind, screen-space tracing and AO read the coarse mips; everything else keeps reading
+host's linear depth texture in place: mip 0 is the host's linear depth, and the pass writes the mips after it in one
+dispatch per texture, or two for a texture padded past 4096 texels in a dimension (one SPD dispatch covers 4096x4096). Occlusion culling, wind, screen-space tracing and AO read the coarse mips; everything else keeps reading
 mip 0.
 
 - `ORGDepthPyramid::DepthPyramid` (`include/DepthPyramid/DepthPyramid.h`):

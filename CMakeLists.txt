@@ -23,7 +23,8 @@ endif()
 
 add_library(ORGDepthPyramid STATIC
     include/DepthPyramid/DepthPyramid.h
-    src/DepthPyramid.cpp)
+    src/DepthPyramid.cpp
+    src/DepthPyramidPlan.h)
 add_library(ORGDepthPyramid::DepthPyramid ALIAS ORGDepthPyramid)
 set_target_properties(ORGDepthPyramid PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_include_directories(ORGDepthPyramid PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

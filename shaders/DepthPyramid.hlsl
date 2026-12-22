@@ -1,15 +1,17 @@
-// The depth pyramid: AMD's single-pass downsampler (FidelityFX SPD) over a linear depth texture, in place. One dispatch per
-// texture, one work group per 64x64 texels, Z over the texture's slices.
+// The depth pyramid: AMD's single-pass downsampler (FidelityFX SPD) over a linear depth texture, in place. One work group
+// per 64x64 texels, Z over the texture's slices. One dispatch per texture up to 4096 padded texels; past that a second one
+// continues from the sixth mip (src/DepthPyramidPlan.h).
 //
 // Root constants (src/DepthPyramid.cpp):
 //   UintRootConstant0       the SPD atomic counters, one uint per slice (globallycoherent; the shader resets them)
-//   UintRootConstant1       the source: mip 0 of the texture (SRV)
+//   UintRootConstant1       the source: mip 0 of the texture (SRV), or the mip a dispatch continues from (UAV)
 //   UintRootConstant2       the mips to generate
 //   UintRootConstant3       the work groups per slice
 //   UintRootConstant4/5     the work group offset (0, 0)
-//   UintRootConstant6/7     the texture's real size: texels past it read as 0
-//   UintRootConstant8..19   the UAVs of mips 1 to 12 (past the last generated mip, repeats of it)
-// Defines: DEPTH_PYRAMID_ARRAY (array and cubemap textures), DEPTH_PYRAMID_REDUCE_NEAREST (min instead of max).
+//   UintRootConstant6/7     the source's real size: texels past it read as 0
+//   UintRootConstant8..19   the UAVs of the 12 mips after the source (past the last generated mip, repeats of it)
+// Defines: DEPTH_PYRAMID_ARRAY (array and cubemap textures), DEPTH_PYRAMID_CONTINUE (the source is a mip an earlier dispatch
+// wrote), DEPTH_PYRAMID_REDUCE_NEAREST (min instead of max).
 #include "ORGModuleServices/Modules/orgModuleAbi.hlsli"
 
 #define A_GPU
@@ -51,7 +53,13 @@ AF4 SpdLoadSourceImage(ASU2 p, AU1 slice)
         // reduction; otherwise whatever it holds (a host's clear value) poisons every coarse mip.
         return AF4(0.0f, 0.0f, 0.0f, 0.0f);
     }
-#if defined(DEPTH_PYRAMID_ARRAY)
+#if defined(DEPTH_PYRAMID_ARRAY) && defined(DEPTH_PYRAMID_CONTINUE)
+    RWTexture2DArray<float> source = ResourceDescriptorHeap[UintRootConstant1];
+    const float value = source[uint3(p, slice)];
+#elif defined(DEPTH_PYRAMID_CONTINUE)
+    RWTexture2D<float> source = ResourceDescriptorHeap[UintRootConstant1];
+    const float value = source[p];
+#elif defined(DEPTH_PYRAMID_ARRAY)
     Texture2DArray<float> source = ResourceDescriptorHeap[UintRootConstant1];
     const float value = source.Load(int4((int)p.x, (int)p.y, (int)slice, 0));
 #else
@@ -61,7 +69,7 @@ AF4 SpdLoadSourceImage(ASU2 p, AU1 slice)
     return AF4(value, value, value, value);
 }
 
-// SPD reads mip 6 back (generated mip 5) for the levels the last work group makes.
+// SPD reads the sixth mip it writes back (generated mip 5) for the levels the last work group makes.
 AF4 SpdLoad(ASU2 p, AU1 slice)
 {
 #if defined(DEPTH_PYRAMID_ARRAY)
