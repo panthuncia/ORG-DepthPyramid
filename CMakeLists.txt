@@ -10,16 +10,21 @@ cmake_minimum_required(VERSION 3.21)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(ORGDepthPyramid LANGUAGES C CXX)
     enable_testing()
-    # Standalone, OpenRenderGraph and ORGModuleServices come from source trees.
-    set(ORGDEPTHPYRAMID_OPENRENDERGRAPH_DIR "${CMAKE_CURRENT_LIST_DIR}/external/OpenRenderGraph" CACHE PATH "OpenRenderGraph source tree")
-    set(ORGDEPTHPYRAMID_MODULE_SERVICES_DIR "${CMAKE_CURRENT_LIST_DIR}/external/ORGModuleServices" CACHE PATH "ORGModuleServices source tree")
-    if(NOT TARGET OpenRenderGraph::OpenRenderGraph)
-        add_subdirectory("${ORGDEPTHPYRAMID_OPENRENDERGRAPH_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/OpenRenderGraph")
-    endif()
-    if(NOT TARGET ORGModuleServices::ORGModuleServices)
-        add_subdirectory("${ORGDEPTHPYRAMID_MODULE_SERVICES_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/ORGModuleServices")
-    endif()
 endif()
+
+# OpenRenderGraph and ORGModuleServices: the host's targets, or the source trees ORG_OPENRENDERGRAPH_DIR and ORG_MODULE_SERVICES_DIR
+# name (the same two variables for every ORG module).
+if(NOT TARGET ORGModuleServices::ORGModuleServices)
+    set(ORG_MODULE_SERVICES_DIR "" CACHE PATH "ORGModuleServices source tree")
+    if(NOT EXISTS "${ORG_MODULE_SERVICES_DIR}/cmake/OrgModule.cmake")
+        message(FATAL_ERROR "ORGDepthPyramid needs ORGModuleServices, and there is no target ORGModuleServices::ORGModuleServices. Either add "
+            "OpenRenderGraph and ORGModuleServices to the build before ORGDepthPyramid, or set ORG_MODULE_SERVICES_DIR to its source tree "
+            "(https://github.com/panthuncia/ORGModuleServices); it is \"${ORG_MODULE_SERVICES_DIR}\".")
+    endif()
+    set(ORG_MODULE_SERVICES_CMAKE_DIR "${ORG_MODULE_SERVICES_DIR}/cmake")
+endif()
+include("${ORG_MODULE_SERVICES_CMAKE_DIR}/OrgModule.cmake")
+org_module_dependencies(ORGDepthPyramid)
 
 add_library(ORGDepthPyramid STATIC
     include/ORGDepthPyramid/DepthPyramid.h
@@ -43,29 +48,16 @@ set(DEPTH_PYRAMID_VENDOR_SHADER_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/FidelityFX/ffx_spd.h")
 target_sources(ORGDepthPyramid PRIVATE ${DEPTH_PYRAMID_SHADER_FILES} ${DEPTH_PYRAMID_VENDOR_SHADER_FILES})
 set_source_files_properties(${DEPTH_PYRAMID_SHADER_FILES} ${DEPTH_PYRAMID_VENDOR_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY ON)
-# Global properties, because hosts call depth_pyramid_stage_module_shaders from their own directories.
-set_property(GLOBAL PROPERTY DEPTH_PYRAMID_SHADER_FILES ${DEPTH_PYRAMID_SHADER_FILES})
-set_property(GLOBAL PROPERTY DEPTH_PYRAMID_VENDOR_SHADER_FILES ${DEPTH_PYRAMID_VENDOR_SHADER_FILES})
+org_module_shader_files(DepthPyramid "" ${DEPTH_PYRAMID_SHADER_FILES})
+org_module_shader_files(DepthPyramid "FidelityFX" ${DEPTH_PYRAMID_VENDOR_SHADER_FILES})
 
 # depth_pyramid_stage_module_shaders(<target> <stage dir>): stages the shaders into <stage dir> before <target> builds.
 function(depth_pyramid_stage_module_shaders target stage_dir)
-    get_property(DEPTH_PYRAMID_SHADER_FILES GLOBAL PROPERTY DEPTH_PYRAMID_SHADER_FILES)
-    get_property(DEPTH_PYRAMID_VENDOR_SHADER_FILES GLOBAL PROPERTY DEPTH_PYRAMID_VENDOR_SHADER_FILES)
-    string(MAKE_C_IDENTIFIER "${target}" _id)
-    set(_stamp "${CMAKE_CURRENT_BINARY_DIR}/${_id}_DepthPyramidShaders.stamp")
-    add_custom_command(
-        OUTPUT "${_stamp}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${stage_dir}/FidelityFX"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${DEPTH_PYRAMID_SHADER_FILES} "${stage_dir}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${DEPTH_PYRAMID_VENDOR_SHADER_FILES} "${stage_dir}/FidelityFX"
-        COMMAND "${CMAKE_COMMAND}" -E touch "${_stamp}"
-        DEPENDS ${DEPTH_PYRAMID_SHADER_FILES} ${DEPTH_PYRAMID_VENDOR_SHADER_FILES}
-        COMMENT "Staging the depth pyramid module's shaders for ${target}"
-        VERBATIM)
-    add_custom_target(${_id}_DepthPyramidShaders DEPENDS "${_stamp}")
-    add_dependencies(${target} ${_id}_DepthPyramidShaders)
+    org_module_stage_shaders(DepthPyramid "${target}" "${stage_dir}")
 endfunction()
 
-# The boundary: nothing here includes a host's headers or names a host resource.
-add_test(NAME DepthPyramidModuleBoundaryAudit
-    COMMAND "${CMAKE_COMMAND}" "-DDEPTH_PYRAMID_MODULE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}" -P "${CMAKE_CURRENT_LIST_DIR}/cmake/DepthPyramidModuleBoundaryAudit.cmake")
+# The boundary: nothing here includes a host's or another module's headers, or names a host resource.
+org_module_switch(ORGDEPTHPYRAMID_BUILD_TESTS "Build ORGDepthPyramid's tests")
+if(ORGDEPTHPYRAMID_BUILD_TESTS)
+    org_module_boundary_audit(DepthPyramidModuleBoundaryAudit INCLUDE_PREFIX ORGDepthPyramid/ SHADER_PREFIXES DepthPyramidShaders/ ORGModuleServices/ EXCLUDE "/shaders/FidelityFX/")
+endif()
